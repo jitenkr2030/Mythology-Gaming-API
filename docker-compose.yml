@@ -1,0 +1,136 @@
+version: '3.8'
+
+services:
+  # Main API Application
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mythology-api
+    ports:
+      - "8000:8000"
+    environment:
+      - MGA_NEO4J__URI=bolt://neo4j:7687
+      - MGA_NEO4J__USER=neo4j
+      - MGA_NEO4J__PASSWORD=mythology123
+      - MGA_NEO4J__DATABASE=mythology
+      - MGA_POSTGRES__HOST=postgres
+      - MGA_POSTGRES__PORT=5432
+      - MGA_POSTGRES__DATABASE=mythology_gaming
+      - MGA_POSTGRES__USER=postgres
+      - MGA_POSTGRES__PASSWORD=postgres123
+      - MGA_REDIS__HOST=redis
+      - MGA_REDIS__PORT=6379
+      - MGA_REDIS__KEY_PREFIX=mga:
+      - MGA_REDIS__CACHE_TTL=3600
+      - MGA_API__HOST=0.0.0.0
+      - MGA_API__PORT=8000
+      - MGA_API__DEBUG=true
+    depends_on:
+      - neo4j
+      - postgres
+      - redis
+    volumes:
+      - ./logs:/app/logs
+    networks:
+      - mythology-network
+    restart: unless-stopped
+
+  # Neo4j Graph Database
+  neo4j:
+    image: neo4j:5.12
+    container_name: mythology-neo4j
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      - NEO4J_AUTH=neo4j/mythology123
+      - NEO4J_PLUGINS=["apoc", "graph-algorithms"]
+      - NEO4J_dbms_memory_heap_initial__size=512M
+      - NEO4J_dbms_memory_heap_max__size=2G
+      - NEO4J_dbms_transaction_log_rotation_keep__neighbour_files=10
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    networks:
+      - mythology-network
+    restart: unless-stopped
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: mythology-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=mythology_gaming
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres123
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./init-scripts:/docker-entrypoint-initdb.d
+    networks:
+      - mythology-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d mythology_gaming"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: mythology-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis-data:/data
+    networks:
+      - mythology-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # pgAdmin (Optional - Database Management)
+  pgadmin:
+    image: dpage/pgadmin4:7
+    container_name: mythology-pgadmin
+    ports:
+      - "5050:80"
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=admin@mythology.local
+      - PGADMIN_DEFAULT_PASSWORD=admin123
+    depends_on:
+      - postgres
+    networks:
+      - mythology-network
+    restart: unless-stopped
+
+  # Neo4j Browser (Optional - Graph Visualization)
+  neo4j-browser:
+    image: neo4j/neo4j-browser:5.12
+    container_name: mythology-neo4j-browser
+    ports:
+      - "7473:7473"
+    depends_on:
+      - neo4j
+    environment:
+      - NEO4J_ENDPOINT=ws://neo4j:7687
+    networks:
+      - mythology-network
+    restart: unless-stopped
+
+networks:
+  mythology-network:
+    driver: bridge
+
+volumes:
+  neo4j-data:
+  neo4j-logs:
+  postgres-data:
+  redis-data:
